@@ -1,13 +1,23 @@
 document.addEventListener('DOMContentLoaded', function () {
     const listEl = document.getElementById('screenshot-list');
     const downloadBtn = document.getElementById('download-docx');
+    const summarizeBtn = document.getElementById('summarize-captures');
+    const settingsBtn = document.getElementById('open-settings');
+    const consentEl = document.getElementById('ai-consent');
+    const aiExportEl = document.getElementById('ai-export-insights');
+    const aiResultEl = document.getElementById('ai-result');
     const countEl = document.getElementById('selection-count');
     let selected = {};
+    let isSummarizing = false;
+    let isExporting = false;
+    let totalCaptureCount = 0;
+    let settingsLoaded = false;
 
     // --------------- render thumbnails ---------------
     function renderStacks(stacks) {
         listEl.innerHTML = '';
         const dates = Object.keys(stacks).sort((a, b) => b.localeCompare(a));
+        totalCaptureCount = dates.reduce((total, dateKey) => total + stacks[dateKey].length, 0);
 
         if (dates.length === 0) {
             listEl.innerHTML = `
@@ -56,6 +66,8 @@ document.addEventListener('DOMContentLoaded', function () {
                         if (selected[key].size === 0) delete selected[key];
                     }
                     updateCount();
+                    consentEl.checked = false;
+                    aiResultEl.style.display = 'none';
                 });
                 row.appendChild(img);
             });
@@ -71,61 +83,155 @@ document.addEventListener('DOMContentLoaded', function () {
         const activeDates = Object.keys(selected).filter(k => selected[k].size > 0);
         const activeCount = activeDates.reduce((sum, k) => sum + selected[k].size, 0);
         if (activeCount === 0) {
-            countEl.innerHTML = 'Tip: Click images to select them for export';
+            countEl.textContent = aiExportEl.checked
+                ? 'Select 1–5 captures to include AI notes.'
+                : 'Tip: Click images to select them for export';
+        } else if (activeCount > 5) {
+            countEl.textContent = 'AI features support up to 5 selected captures.';
         } else {
             countEl.innerHTML = `<span>${activeCount}</span> capture${activeCount > 1 ? 's' : ''} selected`;
+        }
+        summarizeBtn.disabled = activeCount === 0 || activeCount > 5 ||
+            !consentEl.checked || isSummarizing || isExporting || !settingsLoaded;
+        downloadBtn.disabled = totalCaptureCount === 0 || isExporting || isSummarizing ||
+            (aiExportEl.checked && (activeCount === 0 || activeCount > 5 || !consentEl.checked || !settingsLoaded));
+        aiExportEl.disabled = isExporting || isSummarizing;
+        consentEl.disabled = isExporting || isSummarizing;
+        listEl.style.pointerEvents = isExporting || isSummarizing ? 'none' : '';
+        if (!isExporting) {
+            downloadBtn.textContent = aiExportEl.checked ? 'Export with AI insights' : 'Export as Document';
         }
     }
 
     // load stacks from storage
     chrome.storage.local.get({ stacks: {} }, (result) => {
-        renderStacks(result.stacks || {});
+        if (chrome.runtime.lastError) {
+            aiResultEl.textContent = `Could not load extension settings: ${chrome.runtime.lastError.message}`;
+            aiResultEl.style.display = 'block';
+            settingsLoaded = false;
+        } else {
+            settingsLoaded = true;
+        }
+        renderStacks((result && result.stacks) || {});
+    });
+
+    settingsBtn.addEventListener('click', () => {
+        chrome.runtime.openOptionsPage(() => {
+            if (chrome.runtime.lastError) {
+                aiResultEl.textContent = `Could not open AI settings: ${chrome.runtime.lastError.message}`;
+                aiResultEl.style.display = 'block';
+            }
+        });
+    });
+
+    consentEl.addEventListener('change', updateCount);
+    aiExportEl.addEventListener('change', () => {
+        consentEl.checked = false;
+        aiResultEl.style.display = 'none';
+        updateCount();
+    });
+    summarizeBtn.addEventListener('click', () => {
+        const activeCount = Object.values(selected).reduce((sum, ids) => sum + ids.size, 0);
+        if (activeCount === 0 || !consentEl.checked || isSummarizing) return;
+
+        aiResultEl.textContent = 'Creating your brief…';
+        aiResultEl.style.display = 'block';
+        isSummarizing = true;
+        updateCount();
+        summarizeBtn.textContent = 'Working…';
+
+        const selectedForBg = Object.fromEntries(
+            Object.entries(selected).map(([date, ids]) => [date, Array.from(ids)])
+        );
+        chrome.runtime.sendMessage(
+            { action: 'summarizeCaptures', selected: selectedForBg },
+            (response) => {
+                isSummarizing = false;
+                consentEl.checked = false;
+                updateCount();
+                summarizeBtn.textContent = '✨ Summarize selected captures';
+                if (chrome.runtime.lastError) {
+                    aiResultEl.textContent = `AI request failed: ${chrome.runtime.lastError.message}`;
+                } else if (!response || !response.ok) {
+                    aiResultEl.textContent = `AI request failed: ${response && response.error ? response.error : 'No response from the extension.'}`;
+                } else {
+                    aiResultEl.textContent = response.summary;
+                }
+            }
+        );
     });
 
     // --------------- download button — delegate to background worker ---------------
     downloadBtn.addEventListener('click', () => {
+        const includeInsights = aiExportEl.checked;
+        const activeCount = Object.values(selected).reduce((sum, ids) => sum + ids.size, 0);
+        if (includeInsights && (activeCount === 0 || activeCount > 5 || !consentEl.checked)) {
+            return;
+        }
+
+        const selectedForBg = Object.fromEntries(
+            Object.entries(selected).map(([date, ids]) => [date, Array.from(ids)])
+        );
+        const hasSelection = Object.keys(selectedForBg).length > 0;
+        isExporting = true;
+        updateCount();
+
         chrome.storage.local.get({ stacks: {} }, (result) => {
+            if (chrome.runtime.lastError) {
+                isExporting = false;
+                aiResultEl.textContent = `Export failed: ${chrome.runtime.lastError.message}`;
+                aiResultEl.style.display = 'block';
+                updateCount();
+                return;
+            }
             const stacks = result.stacks || {};
-            if (Object.keys(stacks).length === 0) return;
+            if (Object.keys(stacks).length === 0) {
+                isExporting = false;
+                aiResultEl.textContent = 'There are no captures available to export.';
+                aiResultEl.style.display = 'block';
+                updateCount();
+                return;
+            }
 
             // Count how many images will be included
             const dateKeys = Object.keys(stacks).sort((a, b) => b.localeCompare(a));
-            const hasSelection = Object.keys(selected).some(k => selected[k].size > 0);
             let count = 0;
             for (const dk of dateKeys) {
                 for (const entry of stacks[dk]) {
-                    if (!hasSelection || (selected[dk] && selected[dk].has(entry.id))) count++;
+                    if (!hasSelection || (selectedForBg[dk] && selectedForBg[dk].includes(entry.id))) count++;
                 }
             }
-            if (count === 0) return;
+            if (count === 0) {
+                isExporting = false;
+                aiResultEl.textContent = 'The selected captures are no longer available.';
+                aiResultEl.style.display = 'block';
+                updateCount();
+                return;
+            }
 
             downloadBtn.disabled = true;
-            downloadBtn.textContent = 'Building…';
+            downloadBtn.textContent = includeInsights ? 'Adding AI notes…' : 'Building…';
             downloadBtn.classList.add('building');
-
-            // Build a serializable copy of the selected map (Set -> array)
-            const selectedForBg = {};
-            for (const key of Object.keys(selected)) {
-                if (selected[key] && selected[key].size > 0) {
-                    selectedForBg[key] = Array.from(selected[key]);
-                }
-            }
+            aiResultEl.style.display = 'none';
 
             chrome.runtime.sendMessage(
-                { action: 'buildDocx', selected: selectedForBg },
+                { action: 'buildDocx', selected: selectedForBg, includeInsights },
                 (response) => {
                     downloadBtn.classList.remove('building');
-                    downloadBtn.disabled = false;
+                    isExporting = false;
                     if (chrome.runtime.lastError) {
-                        console.error('Message error:', chrome.runtime.lastError);
+                        aiResultEl.textContent = `Export failed: ${chrome.runtime.lastError.message}`;
                     } else if (response && response.error) {
-                        console.error('Background error:', response.error);
+                        aiResultEl.textContent = `Export failed: ${response.error}`;
                     } else if (response && response.ok) {
+                        consentEl.checked = false;
+                        updateCount();
                         downloadBtn.textContent = '✓ Downloaded';
-                        setTimeout(() => { downloadBtn.textContent = 'Export as Document'; }, 2500);
+                        setTimeout(updateCount, 2500);
                     }
-                    if (!downloadBtn.textContent.includes('Downloaded')) {
-                        downloadBtn.textContent = 'Export as Document';
+                    if (!response || !response.ok || chrome.runtime.lastError) {
+                        aiResultEl.style.display = 'block';
+                        updateCount();
                     }
                 }
             );

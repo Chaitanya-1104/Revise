@@ -145,6 +145,99 @@
             font-weight: 700;
         }
 
+        .ai-tools {
+            padding: 12px 16px;
+            border-top: 1px solid #e5e7eb;
+            background: #fff;
+        }
+
+        .ai-tools label {
+            display: block;
+            margin-bottom: 5px;
+            color: #374151;
+            font-size: 11px;
+            font-weight: 700;
+        }
+
+        .settings-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin-top: 8px;
+            padding: 0;
+            border: 0;
+            background: none;
+            color: #4f46e5;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .privacy-note {
+            margin-top: 6px;
+            color: #6b7280;
+            font-size: 10px;
+            line-height: 1.4;
+        }
+
+        .consent-label {
+            display: flex !important;
+            align-items: flex-start;
+            gap: 6px;
+            margin-top: 8px;
+            font-weight: 400 !important;
+            line-height: 1.4;
+        }
+
+        .consent-label input {
+            margin-top: 1px;
+        }
+
+        .export-insights-label {
+            display: flex !important;
+            align-items: flex-start;
+            gap: 6px;
+            margin-top: 10px;
+            font-weight: 600 !important;
+            line-height: 1.4;
+        }
+
+        .export-insights-label input {
+            margin-top: 1px;
+        }
+
+        #summarize-captures {
+            width: 100%;
+            margin-top: 9px;
+            padding: 8px 12px;
+            border: 1px solid #c4b5fd;
+            border-radius: 8px;
+            background: #f5f3ff;
+            color: #5b21b6;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        #summarize-captures:disabled {
+            cursor: not-allowed;
+            opacity: 0.55;
+        }
+
+        #ai-result {
+            display: none;
+            max-height: 150px;
+            margin-top: 9px;
+            padding: 9px;
+            overflow: auto;
+            border-radius: 7px;
+            background: #f9fafb;
+            color: #374151;
+            font-size: 11px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+        }
+
         #download-docx {
             width: 100%;
             padding: 10px 16px;
@@ -204,11 +297,27 @@
         <!-- populated by popup.js -->
     </div>
 
+    <section class="ai-tools" aria-label="AI capture brief">
+        <p class="privacy-note">AI features send selected screenshots to your configured backend and its provider. Review generated notes before sharing.</p>
+        <button id="open-settings" class="settings-link" type="button">⚙ AI settings</button>
+        <label class="consent-label">
+            <input id="ai-consent" type="checkbox">
+            <span>I agree to send selected screenshots to this backend and its AI provider.</span>
+        </label>
+        <label class="export-insights-label">
+            <input id="ai-export-insights" type="checkbox">
+            <span>Add an AI heading and key points for each screenshot in the DOCX (select 1–5 captures).</span>
+        </label>
+        <button id="summarize-captures" type="button" disabled>✨ Summarize selected captures</button>
+        <div id="ai-result" role="status" aria-live="polite"></div>
+    </section>
+
     <div class="popup-footer">
         <div class="selection-count" id="selection-count"></div>
         <button id="download-docx">Export as Document</button>
     </div>
 
+    <script src="config.js"></script>
     <script src="popup.js"></script>
 </body>
 

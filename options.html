@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Revise AI Settings</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 40px 20px;
+            background: #f3f4f6;
+            color: #1f2937;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        main {
+            width: min(100%, 640px);
+            margin: 0 auto;
+            overflow: hidden;
+            border: 1px solid #e5e7eb;
+            border-radius: 16px;
+            background: #fff;
+            box-shadow: 0 12px 32px rgba(31, 41, 55, 0.08);
+        }
+
+        header {
+            padding: 24px 28px;
+            background: linear-gradient(135deg, #4f46e5, #7c3aed);
+            color: #fff;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 22px;
+        }
+
+        header p {
+            margin: 7px 0 0;
+            font-size: 13px;
+            opacity: 0.9;
+        }
+
+        section {
+            padding: 28px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        input {
+            width: 100%;
+            padding: 11px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            color: #1f2937;
+            font: inherit;
+        }
+
+        input:focus {
+            border-color: #6366f1;
+            outline: 3px solid rgba(99, 102, 241, 0.15);
+        }
+
+        .hint {
+            margin: 8px 0 0;
+            color: #6b7280;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        button {
+            padding: 9px 14px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            background: #fff;
+            color: #374151;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button.primary {
+            border-color: transparent;
+            background: #4f46e5;
+            color: #fff;
+        }
+
+        button:disabled {
+            cursor: wait;
+            opacity: 0.65;
+        }
+
+        #status {
+            min-height: 20px;
+            margin: 16px 0 0;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        #status[data-kind="error"] {
+            color: #b91c1c;
+        }
+
+        #status[data-kind="success"] {
+            color: #047857;
+        }
+
+        .privacy {
+            margin-top: 24px;
+            padding-top: 18px;
+            border-top: 1px solid #e5e7eb;
+            color: #6b7280;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        @media (max-width: 480px) {
+            body {
+                padding: 16px 10px;
+            }
+
+            header,
+            section {
+                padding: 20px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <header>
+            <h1>AI settings</h1>
+            <p>Configure the AI provider Revise uses for summaries and screenshot notes.</p>
+        </header>
+        <section>
+            <form id="settings-form">
+                <label for="backend-url">Revise backend</label>
+                <input id="backend-url" type="text" readonly>
+                <p class="hint">
+                    Managed by Revise. This is the service that receives selected screenshots and calls
+                    the AI provider. Developers can change its default in <code>config.js</code>.
+                </p>
+                <label for="ai-api-url" style="margin-top: 22px">AI API base URL</label>
+                <input id="ai-api-url" name="ai-api-url" type="url"
+                    placeholder="https://api.openai.com/v1" autocomplete="url" required>
+                <p class="hint">Use an HTTPS endpoint compatible with the OpenAI Responses API.</p>
+                <label for="ai-model" style="margin-top: 18px">Model</label>
+                <input id="ai-model" name="ai-model" type="text" placeholder="gpt-4.1-mini" required>
+                <label for="ai-api-key" style="margin-top: 18px">API key</label>
+                <input id="ai-api-key" name="ai-api-key" type="password"
+                    placeholder="Enter your provider API key" autocomplete="new-password" required>
+                <p class="hint">Stored in this browser's extension storage. It is sent to the Revise backend with each AI request and is not retained by this backend.</p>
+                <div class="actions">
+                    <button class="primary" id="save-settings" type="submit">Save settings</button>
+                    <button id="test-connection" type="button">Test AI connection</button>
+                </div>
+                <p id="status" role="status" aria-live="polite"></p>
+            </form>
+            <p class="privacy">
+                The provider key is stored locally in Chrome extension storage and transmitted to the
+                configured Revise backend over HTTPS for each AI request. Only selected captures are sent
+                after you grant consent in the popup. Use a backend you trust and review your AI provider's
+                data-handling practices before sending sensitive screenshots.
+            </p>
+        </section>
+    </main>
+    <script src="config.js"></script>
+    <script src="options.js"></script>
+</body>
+
+</html>

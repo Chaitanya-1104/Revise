@@ -1,7 +1,7 @@
 console.log('Background service worker initialized.');
 
 // Load JSZip in service worker context for DOCX generation
-importScripts('jszip.min.js');
+importScripts('config.js', 'jszip.min.js');
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'capture') {
@@ -123,8 +123,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
 
+        let imageNotes = [];
+        if (message.includeInsights) {
+          if (images.length > 5) {
+            sendResponse({ ok: false, error: 'Select no more than 5 captures for AI-enhanced export.' });
+            return;
+          }
+          const result = await requestAiBackend('/api/insights', images);
+          if (!Array.isArray(result.items) || result.items.length !== images.length) {
+            throw new Error('The AI backend returned incomplete notes for the selected captures.');
+          }
+          imageNotes = result.items;
+        }
+
         console.log('Building DOCX with', images.length, 'images...');
-        const blob = await buildDocxZip(images);
+        const blob = await buildDocxZip(images, imageNotes);
         const filename = 'Revise_' + new Date().toISOString().slice(0, 10) + '.docx';
         const mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -150,7 +163,74 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return true; // keep channel open for async sendResponse
   }
+
+  if (message.action === 'summarizeCaptures') {
+    (async () => {
+      try {
+        const stacks = await new Promise((resolve, reject) => {
+          chrome.storage.local.get({ stacks: {} }, (result) => {
+            if (chrome.runtime.lastError) {
+              reject(new Error(chrome.runtime.lastError.message));
+              return;
+            }
+            resolve(result.stacks || {});
+          });
+        });
+        const images = collectDocxImages(stacks, message.selected);
+        if (images.length === 0) {
+          throw new Error('Select at least one capture to summarize.');
+        }
+        if (images.length > 5) {
+          throw new Error('Select no more than 5 captures per AI brief.');
+        }
+
+        const result = await requestAiBackend('/api/summarize', images);
+        if (typeof result.summary !== 'string' || !result.summary.trim()) {
+          throw new Error('The AI backend returned an empty brief.');
+        }
+        sendResponse({ ok: true, summary: result.summary });
+      } catch (error) {
+        sendResponse({ ok: false, error: error.message || String(error) });
+      }
+    })();
+    return true;
+  }
 });
+
+async function requestAiBackend(path, images) {
+  const settings = await new Promise((resolve, reject) => {
+    chrome.storage.local.get({
+      aiApiUrl: REVISE_CONFIG.DEFAULT_AI_API_URL,
+      aiModel: REVISE_CONFIG.DEFAULT_AI_MODEL,
+      aiApiKey: ''
+    }, (result) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(`Could not read AI settings: ${chrome.runtime.lastError.message}`));
+        return;
+      }
+      resolve(result);
+    });
+  });
+  if (!settings.aiApiKey || !settings.aiApiKey.trim()) {
+    throw new Error('Add your AI API key in Revise AI settings first.');
+  }
+  const backendUrl = new URL(path, REVISE_CONFIG.BACKEND_BASE_URL);
+  const response = await fetch(backendUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      images: images.map(({ dataUrl }) => dataUrl),
+      apiUrl: settings.aiApiUrl,
+      model: settings.aiModel,
+      apiKey: settings.aiApiKey
+    })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(result.error || `AI backend returned HTTP ${response.status}.`);
+  }
+  return result;
+}
 
 // helper: blob -> dataURL
 function blobToDataURL(blob) {
@@ -195,7 +275,7 @@ function collectDocxImages(stacks, selected) {
 }
 
 // Build a minimal DOCX zip blob from image entries
-async function buildDocxZip(images) {
+async function buildDocxZip(images, imageNotes = []) {
   const ZipCtor = typeof JSZip === 'function' ? JSZip : (JSZip && JSZip.default);
   if (!ZipCtor) throw new Error('JSZip not loaded in service worker');
   const zip = new ZipCtor();
@@ -252,6 +332,13 @@ async function buildDocxZip(images) {
 
     // Add spacing paragraph before each image
     docXmlInner += buildSpacingParagraph();
+    if (imageNotes[i]) {
+      docXmlInner += buildTextParagraph(`Capture ${i + 1}: ${imageNotes[i].title}`, true);
+      for (const point of imageNotes[i].points) {
+        docXmlInner += buildTextParagraph(`- ${point}`);
+      }
+      docXmlInner += buildSpacingParagraph();
+    }
     docXmlInner += buildPictureXml(imgId, relId, scaledCx, scaledCy);
 
     await new Promise(r => setTimeout(r, 0));
@@ -265,6 +352,19 @@ async function buildDocxZip(images) {
   zip.folder('word').file('document.xml', docXml);
 
   return await zip.generateAsync({ type: 'blob' });
+}
+
+function buildTextParagraph(text, bold = false) {
+  const safeText = String(text)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+  return '     <w:p><w:r>' +
+    (bold ? '<w:rPr><w:b/></w:rPr>' : '') +
+    `<w:t xml:space="preserve">${safeText}</w:t></w:r></w:p>\n`;
 }
 
 // XML helper: spacing paragraph between images
